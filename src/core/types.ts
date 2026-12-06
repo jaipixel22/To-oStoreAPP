@@ -5,7 +5,14 @@
 
 export type DateKey = string; // Formato local: YYYY-MM-DD
 
-export type PaymentMethod = 'cash' | 'mobile' | 'card' | 'transfer';
+export type PaymentMethod =
+  | 'cash'
+  | 'nequi'
+  | 'daviplata'
+  | 'transfer'
+  | 'card'
+  /** Legado: "Pago Móvil" de versiones anteriores. Solo lectura. */
+  | 'mobile';
 
 export type MovementType = 'sale' | 'expense';
 

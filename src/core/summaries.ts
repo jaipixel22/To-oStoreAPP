@@ -1,4 +1,4 @@
-import { PAYMENT_METHODS } from './constants';
+import { ALL_PAYMENT_METHODS } from './constants';
 import { isWithinRange } from './dates';
 import { normalizeAmount, sumAmounts } from './money';
 import type {
@@ -139,7 +139,7 @@ export function getExpenseEvents(movements: Movement[]): IncomeEvent[] {
 }
 
 function emptyTotals(): MethodTotal[] {
-  return PAYMENT_METHODS.map((method) => ({ method, amount: 0 }));
+  return ALL_PAYMENT_METHODS.map((method) => ({ method, amount: 0 }));
 }
 
 /**

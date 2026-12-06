@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   formatMoney,
+  isLegacyPaymentMethod,
+  normalizeAmount,
   parseAmount,
   PAYMENT_METHOD_EMOJI,
   PAYMENT_METHOD_LABELS,
@@ -78,14 +80,25 @@ function PaymentSheet({
 }) {
   const { registerPayment, settleMovement } = useLedger();
 
-  const [amountText, setAmountText] = useState(sale.remaining.toFixed(2));
+  const [amountText, setAmountText] = useState(String(normalizeAmount(sale.remaining)));
   const [method, setMethod] = useState<PaymentMethod>(sale.movement.paymentMethod);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const methodOptions = isLegacyPaymentMethod(sale.movement.paymentMethod)
+    ? [
+        ...METHOD_OPTIONS,
+        {
+          value: sale.movement.paymentMethod,
+          label: PAYMENT_METHOD_LABELS[sale.movement.paymentMethod],
+          emoji: PAYMENT_METHOD_EMOJI[sale.movement.paymentMethod],
+        },
+      ]
+    : METHOD_OPTIONS;
+
   const parsedAmount = parseAmount(amountText);
   const previewRemaining = parsedAmount
-    ? Math.max(0, Math.round((sale.remaining - parsedAmount) * 100) / 100)
+    ? Math.max(0, normalizeAmount(sale.remaining - parsedAmount))
     : sale.remaining;
 
   async function handleSubmit() {
@@ -170,8 +183,8 @@ function PaymentSheet({
                     <TextInput
                       value={amountText}
                       onChangeText={setAmountText}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
+                      keyboardType="number-pad"
+                      placeholder="50000"
                       placeholderTextColor={colors.faint}
                       style={styles.amountInput}
                       autoFocus
@@ -198,7 +211,7 @@ function PaymentSheet({
 
               <View>
                 <Text style={styles.label}>Método de pago</Text>
-                <ChoiceChips options={METHOD_OPTIONS} value={method} onChange={setMethod} />
+                <ChoiceChips options={methodOptions} value={method} onChange={setMethod} />
               </View>
 
               {error ? (

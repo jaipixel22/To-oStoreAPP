@@ -21,9 +21,9 @@ import {
   formatMoney,
   formatRangeLabel,
   isDateKey,
+  isLegacyPaymentMethod,
   PAYMENT_METHOD_EMOJI,
   PAYMENT_METHOD_LABELS,
-  PAYMENT_METHODS,
   summarizeRange,
   todayKey,
   weekRange,
@@ -90,7 +90,7 @@ export default function WeeklySummaryScreen() {
   async function handleShare() {
     try {
       await Share.share({
-        title: 'Cuadre ToñoStore',
+        title: 'Cuadre ToñoStore (COP)',
         message: buildSummaryText(summary),
       });
     } catch {
@@ -187,10 +187,10 @@ export default function WeeklySummaryScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Text style={styles.eyebrow}>Cierre semanal</Text>
+          <Text style={styles.eyebrow}>Cierre semanal · COP</Text>
           <Text style={styles.title}>Cuadre</Text>
           <Text style={styles.subtitle}>
-            Sin calculadora: ventas, gastos y abonos en un solo lugar.
+            Ventas, gastos y abonos en pesos colombianos (COP), sin calculadora.
           </Text>
         </View>
 
@@ -433,30 +433,31 @@ export default function WeeklySummaryScreen() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Desglose por método</Text>
+          <Text style={styles.cardTitle}>Desglose por método (COP)</Text>
 
-          {PAYMENT_METHODS.map((method) => {
-            const total =
-              summary.byMethod.find((item) => item.method === method)?.amount ?? 0;
-            const percent =
-              summary.collected > 0
-                ? Math.min(100, Math.round((total / summary.collected) * 100))
-                : 0;
+          {summary.byMethod
+            .filter((item) => item.amount > 0 || !isLegacyPaymentMethod(item.method))
+            .map((item) => {
+              const { method, amount: total } = item;
+              const percent =
+                summary.collected > 0
+                  ? Math.min(100, Math.round((total / summary.collected) * 100))
+                  : 0;
 
-            return (
-              <View key={method} style={styles.methodRow}>
-                <View style={styles.methodTop}>
-                  <Text style={styles.methodLabel}>
-                    {PAYMENT_METHOD_EMOJI[method]} {PAYMENT_METHOD_LABELS[method]}
-                  </Text>
-                  <Text style={styles.methodAmount}>{formatMoney(total)}</Text>
+              return (
+                <View key={method} style={styles.methodRow}>
+                  <View style={styles.methodTop}>
+                    <Text style={styles.methodLabel}>
+                      {PAYMENT_METHOD_EMOJI[method]} {PAYMENT_METHOD_LABELS[method]}
+                    </Text>
+                    <Text style={styles.methodAmount}>{formatMoney(total)}</Text>
+                  </View>
+                  <View style={styles.barTrack}>
+                    <View style={[styles.barFill, { width: `${percent}%` }]} />
+                  </View>
                 </View>
-                <View style={styles.barTrack}>
-                  <View style={[styles.barFill, { width: `${percent}%` }]} />
-                </View>
-              </View>
-            );
-          })}
+              );
+            })}
 
           <Text style={styles.cardFootnote}>
             Solo entradas de dinero. Los gastos se muestran aparte.

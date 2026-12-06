@@ -16,6 +16,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   formatMoney,
+  isLegacyPaymentMethod,
+  normalizeAmount,
   parseAmount,
   PAYMENT_METHOD_EMOJI,
   PAYMENT_METHOD_LABELS,
@@ -84,13 +86,29 @@ function MovementFormSheet({
   const { createMovement, updateMovement, deleteMovement } = useLedger();
 
   const [type, setType] = useState<MovementType>(initial?.type ?? 'sale');
-  const [amountText, setAmountText] = useState(initial ? initial.amount.toFixed(2) : '');
+  const [amountText, setAmountText] = useState(
+    initial ? String(normalizeAmount(initial.amount)) : '',
+  );
   const [concept, setConcept] = useState(initial?.concept ?? '');
   const [method, setMethod] = useState<PaymentMethod>(initial?.paymentMethod ?? 'cash');
   const [status, setStatus] = useState<MovementStatus>(initial?.status ?? 'paid');
   const [customerName, setCustomerName] = useState(initial?.customerName ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Si se edita un registro viejo con "Pago Móvil", se muestra como opción
+  // legada para no cambiar el método en silencio.
+  const methodOptions =
+    initial && isLegacyPaymentMethod(initial.paymentMethod)
+      ? [
+          ...METHOD_OPTIONS,
+          {
+            value: initial.paymentMethod,
+            label: PAYMENT_METHOD_LABELS[initial.paymentMethod],
+            emoji: PAYMENT_METHOD_EMOJI[initial.paymentMethod],
+          },
+        ]
+      : METHOD_OPTIONS;
 
   const parsedAmount = parseAmount(amountText);
   const isPendingSale = type === 'sale' && status === 'pending';
@@ -230,8 +248,8 @@ function MovementFormSheet({
                   <TextInput
                     value={amountText}
                     onChangeText={setAmountText}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
+                    keyboardType="number-pad"
+                    placeholder="50000"
                     placeholderTextColor={colors.faint}
                     style={styles.amountInput}
                     autoFocus={!initial}
@@ -242,6 +260,9 @@ function MovementFormSheet({
                     <Text style={styles.amountPreview}>{formatMoney(parsedAmount)}</Text>
                   ) : null}
                 </View>
+                <Text style={styles.helper}>
+                  Pesos colombianos (COP), sin centavos. Ej. 50000 = $ 50.000.
+                </Text>
               </View>
 
               <View>
@@ -271,7 +292,7 @@ function MovementFormSheet({
               <View>
                 <Text style={styles.label}>Método de pago</Text>
                 <ChoiceChips
-                  options={METHOD_OPTIONS}
+                  options={methodOptions}
                   value={method}
                   onChange={setMethod}
                 />

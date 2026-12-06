@@ -1,16 +1,20 @@
 # ToñoStore
 
-Libreta digital para la tienda, **100 % offline**: anota ventas y gastos del día,
-calcula el cuadre semanal y controla los fiados/pendientes. Sin backend, sin
-internet y sin inicio de sesión.
+Libreta digital para una tienda deportiva de **Cúcuta, Colombia**, **100 %
+offline**: anota ventas y gastos del día, calcula el cuadre semanal y controla
+los fiados/pendientes. Sin backend, sin internet y sin inicio de sesión.
+
+Todos los montos se manejan en **pesos colombianos (COP)**, en pesos enteros y
+con formato `es-CO` (punto de miles, sin centavos): `$ 45.000`, `$ 1.250.000`.
 
 Hecha con **Expo SDK 58 + React Native + TypeScript + expo-sqlite**.
 
 ## Funciones
 
 - **Libreta diaria**: cobrado de hoy, balance del día y lista de movimientos.
-  Formulario rápido de venta/gasto con monto, concepto, método de pago
-  (Efectivo, Pago Móvil, Punto, Transferencia) y estado Pagado/Pendiente.
+  Formulario rápido de venta/gasto con monto en COP, concepto, método de pago
+  (**Efectivo, Nequi, Daviplata, Transferencia, Datáfono**) y estado
+  Pagado/Pendiente.
 - **Cuadre semanal**: semana actual (lunes a domingo) o rango de fechas
   personalizado. Ventas cobradas, pendientes, gastos, resultado neto y desglose
   exacto por método de pago. Botón nativo para compartir el resumen por
@@ -53,11 +57,21 @@ npm run ios       # simulador iOS (requiere macOS)
 ## Verificación
 
 ```bash
-npm test           # 11 pruebas del núcleo de cálculos
+npm test           # 14 pruebas del núcleo de cálculos
 npm run typecheck  # tsc --noEmit
 npm run lint       # expo lint
 npx expo-doctor    # diagnóstico de dependencias y configuración
 ```
+
+## Moneda y métodos de pago
+
+- **Moneda**: pesos colombianos (COP), sin centavos. Se escribe `50000` o
+  `50.000` y se guarda/muestra `$ 50.000`; no se divide por 100.
+- **Métodos nuevos**: Efectivo, Nequi, Daviplata, Transferencia
+  (Bancolombia, llaves u otros) y Datáfono (débito/crédito).
+- **Compatibilidad**: los registros y respaldos antiguos con `Pago Móvil` se
+  conservan y se muestran como «Pago Móvil (antiguo)»; no se borran ni se
+  reinterpretan sus montos.
 
 ## Cómo se calculan los números
 
@@ -99,7 +113,7 @@ src/
   core/                     # lógica pura, sin React Native (probada con node:test)
     types.ts  dates.ts  money.ts  summaries.ts  summaryText.ts  constants.ts
   db/
-    schema.ts               # migración SQLite (PRAGMA user_version, WAL)
+    schema.ts               # migración SQLite v1 → v2 (COP + métodos de pago)
     repository.ts           # CRUD de movimientos y abonos
   services/backup.ts        # exportar/importar .json
   data/LedgerProvider.tsx   # estado global y refresco desde SQLite

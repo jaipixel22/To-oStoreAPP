@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   normalizeAmount,
+  normalizePaymentMethod,
   todayKey,
   type DateKey,
   type Movement,
@@ -62,9 +63,9 @@ function mapMovement(row: MovementRow): Movement {
   return {
     id: row.id,
     type: row.type as MovementType,
-    amount: row.amount,
+    amount: normalizeAmount(row.amount),
     concept: row.concept,
-    paymentMethod: row.payment_method as PaymentMethod,
+    paymentMethod: normalizePaymentMethod(row.payment_method) ?? 'cash',
     status: row.status as MovementStatus,
     customerName: row.customer_name,
     occurredOn: row.occurred_on,
@@ -77,8 +78,8 @@ function mapPayment(row: PaymentRow): Payment {
   return {
     id: row.id,
     movementId: row.movement_id,
-    amount: row.amount,
-    paymentMethod: row.payment_method as PaymentMethod,
+    amount: normalizeAmount(row.amount),
+    paymentMethod: normalizePaymentMethod(row.payment_method) ?? 'cash',
     paidOn: row.paid_on,
     createdAt: row.created_at,
   };
@@ -116,7 +117,7 @@ function normalizeMovementInput(input: MovementInput): {
     type,
     amount,
     concept,
-    paymentMethod: input.paymentMethod,
+    paymentMethod: normalizePaymentMethod(input.paymentMethod) ?? 'cash',
     status,
     customerName,
     occurredOn: input.occurredOn ?? todayKey(),
@@ -303,7 +304,7 @@ async function applyPayment(
 
   await insertPaymentRow(db, movement.id, applied, paymentMethod, paidOn);
 
-  if (normalizeAmount(paid + applied) >= normalizeAmount(movement.amount - 0.001)) {
+  if (normalizeAmount(paid + applied) >= normalizeAmount(movement.amount)) {
     await db.runAsync(
       'UPDATE movements SET status = ?, updated_at = ? WHERE id = ?',
       'paid',
@@ -386,9 +387,9 @@ export async function replaceAllData(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         movement.id,
         movement.type,
-        movement.amount,
+        normalizeAmount(movement.amount),
         movement.concept,
-        movement.paymentMethod,
+        normalizePaymentMethod(movement.paymentMethod) ?? 'cash',
         movement.status,
         movement.customerName,
         movement.occurredOn,
@@ -403,8 +404,8 @@ export async function replaceAllData(
          VALUES (?, ?, ?, ?, ?, ?)`,
         payment.id,
         payment.movementId,
-        payment.amount,
-        payment.paymentMethod,
+        normalizeAmount(payment.amount),
+        normalizePaymentMethod(payment.paymentMethod) ?? 'cash',
         payment.paidOn,
         payment.createdAt,
       );

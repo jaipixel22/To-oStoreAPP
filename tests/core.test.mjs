@@ -8,7 +8,13 @@ import {
   toDateKey,
   weekRange,
 } from '../src/core/dates.ts';
-import { formatMoney, parseAmount } from '../src/core/money.ts';
+import {
+  ALL_PAYMENT_METHODS,
+  normalizePaymentMethod,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_METHODS,
+} from '../src/core/constants.ts';
+import { formatMoney, normalizeAmount, parseAmount } from '../src/core/money.ts';
 import { buildSummaryText } from '../src/core/summaryText.ts';
 import {
   getIncomeEvents,
@@ -59,22 +65,48 @@ function payment(overrides = {}) {
   };
 }
 
-test('formatMoney agrupa miles y respeta signo', () => {
-  assert.equal(formatMoney(1234.5), '$1,234.50');
-  assert.equal(formatMoney(0), '$0.00');
-  assert.equal(formatMoney(-12.5), '-$12.50');
-  assert.equal(formatMoney(999999.999), '$1,000,000.00');
+test('formatMoney formatea pesos colombianos sin centavos', () => {
+  assert.equal(formatMoney(45000), '$ 45.000');
+  assert.equal(formatMoney(1250000), '$ 1.250.000');
+  assert.equal(formatMoney(0), '$ 0');
+  assert.equal(formatMoney(-12500), '-$ 12.500');
+  assert.equal(formatMoney(99999.6), '$ 100.000');
 });
 
-test('parseAmount acepta formatos latino e inglés', () => {
-  assert.equal(parseAmount('12'), 12);
-  assert.equal(parseAmount('12,50'), 12.5);
-  assert.equal(parseAmount('1.234,56'), 1234.56);
-  assert.equal(parseAmount('1,234.56'), 1234.56);
-  assert.equal(parseAmount('$ 18.75'), 18.75);
+test('parseAmount interpreta montos COP como pesos enteros', () => {
+  assert.equal(parseAmount('50000'), 50000);
+  assert.equal(parseAmount('50.000'), 50000);
+  assert.equal(parseAmount('$ 1.250.000'), 1250000);
+  assert.equal(parseAmount('45,000'), 45000);
+  assert.equal(parseAmount('35000'), 35000);
+  assert.equal(parseAmount('1.234,56'), 1235); // se redondea al peso
   assert.equal(parseAmount('  '), null);
   assert.equal(parseAmount('abc'), null);
   assert.equal(parseAmount('0'), null);
+});
+
+test('métodos de pago de Colombia y compatibilidad con legado', () => {
+  assert.deepEqual(PAYMENT_METHODS, ['cash', 'nequi', 'daviplata', 'transfer', 'card']);
+  assert.equal(PAYMENT_METHOD_LABELS.cash, 'Efectivo');
+  assert.equal(PAYMENT_METHOD_LABELS.nequi, 'Nequi');
+  assert.equal(PAYMENT_METHOD_LABELS.daviplata, 'Daviplata');
+  assert.equal(PAYMENT_METHOD_LABELS.transfer, 'Transferencia');
+  assert.equal(PAYMENT_METHOD_LABELS.card, 'Datáfono');
+  assert.equal(PAYMENT_METHOD_LABELS.mobile, 'Pago Móvil (antiguo)');
+  assert.deepEqual(ALL_PAYMENT_METHODS, [...PAYMENT_METHODS, 'mobile']);
+
+  assert.equal(normalizePaymentMethod('efectivo'), 'cash');
+  assert.equal(normalizePaymentMethod('Nequi'), 'nequi');
+  assert.equal(normalizePaymentMethod('Daviplata'), 'daviplata');
+  assert.equal(normalizePaymentMethod('tarjeta'), 'card');
+  assert.equal(normalizePaymentMethod('Pago Móvil'), 'mobile');
+  assert.equal(normalizePaymentMethod('otro'), null);
+});
+
+test('normalizeAmount redondea a pesos enteros', () => {
+  assert.equal(normalizeAmount(50000.4), 50000);
+  assert.equal(normalizeAmount(50000.5), 50001);
+  assert.equal(normalizeAmount(Number.NaN), 0);
 });
 
 test('date helpers trabajan en fecha local sin desfase UTC', () => {
@@ -252,6 +284,8 @@ test('cuadre semanal desglosa por método y excluye pendientes no cobrados', () 
   assert.equal(week.byMethod.find((item) => item.method === 'cash').amount, 130);
   assert.equal(week.byMethod.find((item) => item.method === 'card').amount, 50);
   assert.equal(week.byMethod.find((item) => item.method === 'mobile').amount, 0);
+  assert.equal(week.byMethod.find((item) => item.method === 'nequi').amount, 0);
+  assert.equal(week.byMethod.find((item) => item.method === 'daviplata').amount, 0);
 });
 
 test('getIncomeEvents no cuenta dos veces una venta pendiente', () => {
@@ -287,13 +321,31 @@ test('texto del cuadre para WhatsApp resume los totales', () => {
     summarizeRange(movements, [], { start: '2026-11-30', end: '2026-12-06' }),
   );
 
-  assert.match(text, /Cuadre ToñoStore/);
+  assert.match(text, /Cuadre ToñoStore \(COP\)/);
+  assert.match(text, /Moneda: COP \(pesos colombianos\)/);
   assert.match(text, /30 nov – 6 dic 2026/);
-  assert.match(text, /Ventas cobradas: \$100\.00/);
-  assert.match(text, /• Efectivo: \$100\.00/);
-  assert.match(text, /Ventas pendientes: \$50\.00 \(1\)/);
-  assert.match(text, /Gastos: \$20\.00/);
-  assert.match(text, /Resultado neto: \$80\.00/);
+  assert.match(text, /Ventas cobradas: \$ 100/);
+  assert.match(text, /• Efectivo: \$ 100/);
+  assert.match(text, /Ventas pendientes: \$ 50 \(1\)/);
+  assert.match(text, /Gastos: \$ 20/);
+  assert.match(text, /Resultado neto: \$ 80/);
+});
+
+test('el resumen conserva métodos de pago antiguos', () => {
+  const movements = [
+    sale({
+      id: 'legacy',
+      amount: 70000,
+      paymentMethod: 'mobile',
+      occurredOn: '2026-12-02',
+    }),
+  ];
+
+  const text = buildSummaryText(
+    summarizeRange(movements, [], { start: '2026-11-30', end: '2026-12-06' }),
+  );
+
+  assert.match(text, /• Pago Móvil \(antiguo\): \$ 70\.000/);
 });
 
 test('movementsForDay devuelve solo el día, más reciente primero', () => {

@@ -5,7 +5,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import {
   isDateKey,
-  PAYMENT_METHODS,
+  normalizeAmount,
+  normalizePaymentMethod,
   type Movement,
   type MovementStatus,
   type MovementType,
@@ -28,10 +29,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPaymentMethod(value: unknown): value is PaymentMethod {
-  return typeof value === 'string' && PAYMENT_METHODS.includes(value as PaymentMethod);
-}
-
 function isMovementType(value: unknown): value is MovementType {
   return value === 'sale' || value === 'expense';
 }
@@ -45,15 +42,15 @@ function parseMovement(value: unknown, index: number): Movement {
     throw new Error(`Movimiento #${index + 1}: formato inválido.`);
   }
 
-  const amount = Number(value.amount);
+  const amount = normalizeAmount(Number(value.amount));
+  const paymentMethod = normalizePaymentMethod(value.paymentMethod);
 
   if (
     typeof value.id !== 'string' ||
     !isMovementType(value.type) ||
-    !Number.isFinite(amount) ||
     amount <= 0 ||
     typeof value.concept !== 'string' ||
-    !isPaymentMethod(value.paymentMethod) ||
+    !paymentMethod ||
     !isMovementStatus(value.status) ||
     !isDateKey(value.occurredOn) ||
     typeof value.createdAt !== 'string' ||
@@ -67,7 +64,7 @@ function parseMovement(value: unknown, index: number): Movement {
     type: value.type,
     amount,
     concept: value.concept,
-    paymentMethod: value.paymentMethod,
+    paymentMethod: paymentMethod as PaymentMethod,
     status: value.status,
     customerName:
       typeof value.customerName === 'string' && value.customerName.trim()
@@ -84,14 +81,14 @@ function parsePayment(value: unknown, index: number): Payment {
     throw new Error(`Abono #${index + 1}: formato inválido.`);
   }
 
-  const amount = Number(value.amount);
+  const amount = normalizeAmount(Number(value.amount));
+  const paymentMethod = normalizePaymentMethod(value.paymentMethod);
 
   if (
     typeof value.id !== 'string' ||
     typeof value.movementId !== 'string' ||
-    !Number.isFinite(amount) ||
     amount <= 0 ||
-    !isPaymentMethod(value.paymentMethod) ||
+    !paymentMethod ||
     !isDateKey(value.paidOn) ||
     typeof value.createdAt !== 'string'
   ) {
@@ -102,7 +99,7 @@ function parsePayment(value: unknown, index: number): Payment {
     id: value.id,
     movementId: value.movementId,
     amount,
-    paymentMethod: value.paymentMethod,
+    paymentMethod,
     paidOn: value.paidOn,
     createdAt: value.createdAt,
   };

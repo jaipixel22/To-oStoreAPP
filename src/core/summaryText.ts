@@ -1,5 +1,5 @@
 import {
-  PAYMENT_METHODS,
+  CURRENCY_CODE,
   PAYMENT_METHOD_LABELS,
   STORE_NAME,
 } from './constants';
@@ -13,16 +13,16 @@ import type { RangeSummary } from './types';
  */
 export function buildSummaryText(summary: RangeSummary): string {
   const lines: string[] = [
-    `📊 Cuadre ${STORE_NAME}`,
+    `📊 Cuadre ${STORE_NAME} (${CURRENCY_CODE})`,
+    `Moneda: ${CURRENCY_CODE} (pesos colombianos)`,
     formatRangeLabel(summary.start, summary.end),
     '',
     `Ventas cobradas: ${formatMoney(summary.collected)}`,
   ];
 
-  for (const method of PAYMENT_METHODS) {
-    const total = summary.byMethod.find((item) => item.method === method)?.amount ?? 0;
-    if (total > 0) {
-      lines.push(`  • ${PAYMENT_METHOD_LABELS[method]}: ${formatMoney(total)}`);
+  for (const item of summary.byMethod) {
+    if (item.amount > 0) {
+      lines.push(`  • ${PAYMENT_METHOD_LABELS[item.method]}: ${formatMoney(item.amount)}`);
     }
   }
 
