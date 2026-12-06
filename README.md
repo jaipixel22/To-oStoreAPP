@@ -1,47 +1,109 @@
-# To-oStoreAPP
+# ToñoStore
 
-App de tienda construida con **Expo (React Native) + TypeScript**.
+Libreta digital para la tienda, **100 % offline**: anota ventas y gastos del día,
+calcula el cuadre semanal y controla los fiados/pendientes. Sin backend, sin
+internet y sin inicio de sesión.
+
+Hecha con **Expo SDK 58 + React Native + TypeScript + expo-sqlite**.
+
+## Funciones
+
+- **Libreta diaria**: cobrado de hoy, balance del día y lista de movimientos.
+  Formulario rápido de venta/gasto con monto, concepto, método de pago
+  (Efectivo, Pago Móvil, Punto, Transferencia) y estado Pagado/Pendiente.
+- **Cuadre semanal**: semana actual (lunes a domingo) o rango de fechas
+  personalizado. Ventas cobradas, pendientes, gastos, resultado neto y desglose
+  exacto por método de pago. Botón nativo para compartir el resumen por
+  WhatsApp u otra app.
+- **Pendientes**: fiados y apartados con saldo, barra de abonos,
+  **Registrar abono** y **Marcar como pagado**.
+- **Respaldo local**: exporta e importa un archivo `.json` desde el Cuadre.
 
 ## Requisitos
 
-- Node.js 20 o superior
-- npm
-- La app **Expo Go** en tu teléfono (Android/iOS) o un emulador
+- Node.js 20 o superior y npm.
+- En el teléfono: **Expo Go** compatible con SDK 58, o un development build.
+- Teléfono y computadora en la misma red Wi‑Fi (o usar `--tunnel`).
 
-## Instalación
+## Instalación y ejecución
 
 ```bash
 npm install
+npx expo start
 ```
 
-## Ejecutar
+Escanea el código QR con Expo Go (Android) o con la Cámara (iOS).
+
+Si la red bloquea la conexión local:
 
 ```bash
-npm start        # servidor de desarrollo (escanea el QR con Expo Go)
-npm run android  # emulador/dispositivo Android
-npm run ios      # simulador iOS (requiere macOS)
-npm run web      # versión web
+npx expo start --tunnel
 ```
 
-## Verificar
+Otras variantes:
 
 ```bash
-npx tsc --noEmit   # typecheck
+npm run android   # abre el emulador/dispositivo Android
+npm run ios       # simulador iOS (requiere macOS)
+```
+
+> La app está pensada para Android/iOS. La versión web de `expo-sqlite`
+> requiere configuración extra de WebAssembly, por eso no se incluye.
+
+## Verificación
+
+```bash
+npm test           # 11 pruebas del núcleo de cálculos
+npm run typecheck  # tsc --noEmit
+npm run lint       # expo lint
 npx expo-doctor    # diagnóstico de dependencias y configuración
 ```
+
+## Cómo se calculan los números
+
+- **Venta pagada al anotarla**: cuenta completa el día en que se anotó.
+- **Venta pendiente**: cada abono cuenta en el día en que se cobra; mientras no
+  tenga abonos, no suma a lo cobrado.
+- **Gasto**: resta del balance el día en que se anotó (siempre queda pagado).
+- **Cuadre semanal**: suma las entradas de dinero del rango y le resta los
+  gastos. Los abonos de ventas viejas cobrados en la semana sí cuentan.
+- **Pendiente del rango**: saldo que falta por cobrar de las ventas anotadas
+  dentro del rango.
+- **Desglose por método**: solo entradas de dinero (ventas y abonos), sin restar
+  gastos.
+- La semana empieza en **lunes** y las fechas se manejan en hora local
+  (`YYYY-MM-DD`), sin desfase UTC.
+
+## Respaldo
+
+En la pestaña **Cuadre**:
+
+- **Exportar**: crea `tonostore-respaldo-AAAA-MM-DD-HHmm.json` y abre el menú del
+  teléfono para guardarlo en Archivos, Drive o enviarlo por WhatsApp.
+- **Importar**: busca un `.json`, valida el formato y **reemplaza** los datos
+  locales. La app pide confirmación antes de borrar lo actual.
+
+Guarda una copia fuera del teléfono de vez en cuando: si se desinstala la app,
+los datos locales se pierden.
 
 ## Estructura
 
 ```
-App.tsx                     # pantalla principal (catálogo + búsqueda + carrito)
 src/
-  components/ProductCard.tsx  # tarjeta de producto
-  data/products.ts            # datos de ejemplo y tipos
-assets/                     # íconos e imágenes
-app.json                    # configuración de Expo
+  app/                      # rutas de Expo Router
+    _layout.tsx             # SQLiteProvider + LedgerProvider
+    (tabs)/_layout.tsx      # barra inferior: Libreta, Cuadre, Pendientes
+    (tabs)/index.tsx        # Libreta del día
+    (tabs)/cuadre.tsx       # Cuadre semanal / rango + respaldos
+    (tabs)/pendientes.tsx   # Fiados y abonos
+  core/                     # lógica pura, sin React Native (probada con node:test)
+    types.ts  dates.ts  money.ts  summaries.ts  summaryText.ts  constants.ts
+  db/
+    schema.ts               # migración SQLite (PRAGMA user_version, WAL)
+    repository.ts           # CRUD de movimientos y abonos
+  services/backup.ts        # exportar/importar .json
+  data/LedgerProvider.tsx   # estado global y refresco desde SQLite
+  components/               # modales y componentes de UI
+  theme.ts                  # colores, espaciados y sombras
+tests/core.test.mjs         # pruebas de la lógica de negocio
 ```
-
-## Notas
-
-- El catálogo usa datos de ejemplo en `src/data/products.ts`; cámbialos o conéctalos a una API.
-- El contador del carrito es local (`useState`); aún no hay persistencia ni checkout.
