@@ -57,6 +57,7 @@ import {
   refreshStorageEstimate,
   type StorageStatus,
 } from './lib/storageStatus';
+import logoUrl from './assets/logo.webp';
 import {
   IconAlert,
   IconArrowDown,
@@ -280,7 +281,7 @@ export default function App() {
 
           {/* Backup reminder */}
           {needsBackup && (
-            <div className="mt-2 rounded-2xl border border-[#F2D58A] bg-warningsoft p-3 shadow-card fade-enter">
+            <div className="mt-2 rounded-2xl border border-[#F0D9A8] bg-warningsoft p-3 shadow-card fade-enter">
               <div className="flex items-start gap-3">
                 <div className="mt-0.5 flex h-9 w-9 flex-none items-center justify-center rounded-full bg-white text-warning">
                   <IconAlert size={18} />
@@ -323,7 +324,7 @@ export default function App() {
           ) : (
             <>
               {error && (
-                <div className="mb-4 rounded-2xl border border-[#F2CACA] bg-dangersoft p-3 text-sm text-danger">
+                <div className="mb-4 rounded-2xl border border-[#F2C9C6] bg-dangersoft p-3 text-sm text-danger">
                   <div className="flex items-center gap-2 font-semibold"><IconAlert size={16} /> {error}</div>
                   <button onClick={() => void refresh()} className="mt-2 font-bold underline">Reintentar</button>
                 </div>
@@ -373,7 +374,7 @@ export default function App() {
         </main>
 
         {/* Bottom tab bar */}
-        <nav className="tabbar-safe fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[#FBFAF7]/95 backdrop-blur">
+        <nav className="tabbar-safe fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[#F4F8FC]/95 backdrop-blur">
           <div className="mx-auto grid max-w-xl grid-cols-4 gap-1 px-3 pt-2">
             <TabButton active={tab === 'hoy'} onClick={() => setTab('hoy')} icon={<IconBook size={22} />} label="Libreta" />
             <TabButton active={tab === 'inventario'} onClick={() => setTab('inventario')} icon={<IconBox size={22} />} label="Inventario" />
@@ -487,6 +488,20 @@ function TabButton({
   );
 }
 
+function BrandEyebrow({ children }: { children: string }) {
+  return (
+    <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">
+      <img
+        src={logoUrl}
+        alt=""
+        aria-hidden="true"
+        className="h-6 w-6 flex-none rounded-[7px] object-cover shadow-[0_1px_3px_rgba(21,28,42,0.25)]"
+      />
+      <span className="min-w-0 truncate">{children}</span>
+    </p>
+  );
+}
+
 /* -------------------------------- Hoy / Libreta -------------------------------- */
 function HoyTab({
   today,
@@ -507,7 +522,7 @@ function HoyTab({
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">{STORE_NAME}</p>
+          <BrandEyebrow>{STORE_NAME}</BrandEyebrow>
           <h1 className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight text-ink">Libreta</h1>
           <p className="mt-1 text-sm font-semibold capitalize text-muted">{formatLongDate(today)}</p>
         </div>
@@ -687,7 +702,7 @@ function InventoryTab({
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">Tu tienda</p>
+          <BrandEyebrow>Tu tienda</BrandEyebrow>
           <h1 className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight text-ink">Inventario</h1>
           <p className="mt-1 text-sm text-muted">Lo que tienes, lo que queda y lo que vendes.</p>
         </div>
@@ -722,7 +737,7 @@ function InventoryTab({
       {stats.lowStockCount > 0 && (
         <button
           onClick={() => setFilter('low')}
-          className="flex w-full items-center gap-3 rounded-2xl border border-[#F2D58A] bg-warningsoft p-3 text-left shadow-card active:scale-[0.99]"
+          className="flex w-full items-center gap-3 rounded-2xl border border-[#F0D9A8] bg-warningsoft p-3 text-left shadow-card active:scale-[0.99]"
         >
           <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white text-warning">
             <IconAlert size={18} />
@@ -834,7 +849,7 @@ function InventoryCard({
   return (
     <article className="rounded-2xl border border-border bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
-        <div className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl bg-[#ECEAE3] text-ink">
+        <div className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl bg-[#E3EDF7] text-ink">
           <IconBox size={22} />
         </div>
         <div className="min-w-0 flex-1">
@@ -957,14 +972,14 @@ function CuadreTab({
   return (
     <div className="space-y-4">
       <header>
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">Cierre semanal · COP</p>
+        <BrandEyebrow>Cierre semanal · COP</BrandEyebrow>
         <h1 className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight text-ink">Cuadre</h1>
         <p className="mt-1 text-sm text-muted">Ventas, gastos y abonos en pesos colombianos, sin calculadora.</p>
       </header>
 
       {/* Range selector */}
       <section className="rounded-2xl border border-border bg-surface p-4 shadow-card">
-        <div className="flex gap-1 rounded-full bg-[#F0ECE3] p-1">
+        <div className="flex gap-1 rounded-full bg-[#E3EDF7] p-1">
           <button
             onClick={() => setMode('week')}
             className={cn('min-h-[40px] flex-1 rounded-full text-sm font-bold', mode === 'week' ? 'bg-ink text-white' : 'text-muted')}
@@ -1158,7 +1173,7 @@ function MetricCard({ label, value, tone, sub, large }: { label: string; value: 
     success: 'bg-successsoft text-success',
     danger: 'bg-dangersoft text-danger',
     warning: 'bg-warningsoft text-warning',
-    ink: 'bg-[#ECEAE3] text-ink',
+    ink: 'bg-[#E3EDF7] text-ink',
   } as const;
   return (
     <div className={cn('rounded-2xl border border-border p-4 shadow-card', toneMap[tone])}>
@@ -1187,7 +1202,7 @@ function PendientesTab({
   return (
     <div className="space-y-4">
       <header>
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">Fiados y apartados</p>
+        <BrandEyebrow>Fiados y apartados</BrandEyebrow>
         <h1 className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight text-ink">Pendientes</h1>
         <p className="mt-1 text-sm text-muted">Lo que falta por cobrar, con abonos al instante.</p>
       </header>
@@ -1253,7 +1268,7 @@ function PendingCard({ sale, onAbono, onSettle }: { sale: SaleBalance; onAbono: 
   return (
     <article className="rounded-2xl border border-border bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-[#ECEAE3] text-sm font-extrabold text-ink">
+        <div className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-[#E3EDF7] text-sm font-extrabold text-ink">
           {initials(movement.customerName)}
         </div>
         <div className="min-w-0 flex-1">
@@ -1272,7 +1287,7 @@ function PendingCard({ sale, onAbono, onSettle }: { sale: SaleBalance; onAbono: 
           <span>Abonado {formatMoney(sale.paid)} de {formatMoney(movement.amount)}</span>
           <span>{percent}%</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-[#ECEAE3]">
+        <div className="h-2 overflow-hidden rounded-full bg-[#E3EDF7]">
           <div className="h-full rounded-full bg-success transition-all" style={{ width: `${percent}%` }} />
         </div>
       </div>
@@ -2094,7 +2109,7 @@ function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex gap-1 rounded-full bg-[#F0DCD2] p-1">
+    <div className="flex gap-1 rounded-full bg-accentsoft p-1">
       {options.map((opt) => {
         const active = opt.value === value;
         return (

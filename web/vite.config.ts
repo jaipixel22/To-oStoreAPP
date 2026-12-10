@@ -32,8 +32,8 @@ export default defineConfig({
         scope: base,
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#F4F2EC',
-        theme_color: '#10131A',
+        background_color: '#F2F6FB',
+        theme_color: '#0F315D',
         categories: ['business', 'finance', 'productivity'],
         icons: [
           {
@@ -55,7 +55,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,json}'],
         navigateFallback: `${base}index.html`,
         cleanupOutdatedCaches: true,
       },
