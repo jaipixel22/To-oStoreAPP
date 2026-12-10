@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node --require ./scripts/ensure-webcrypto.cjs ./node_modules/vite/bin/vite.js build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },

@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// En GitHub Pages el sitio vive en /<repo>/. Localmente (o en Netlify/Vercel)
+// se sirve en la raíz. El workflow define VITE_BASE=/To-oStoreAPP/.
+const base = process.env.VITE_BASE ?? '/';
+
 export default defineConfig({
+  base,
   resolve: {
     alias: {
       '@core': path.resolve(__dirname, '../src/core'),
@@ -23,8 +28,8 @@ export default defineConfig({
         short_name: 'ToñoStore',
         description: 'Libreta digital offline para ventas, gastos y fiados de ToñoStore (COP).',
         lang: 'es-CO',
-        start_url: '/',
-        scope: '/',
+        start_url: base,
+        scope: base,
         display: 'standalone',
         orientation: 'portrait',
         background_color: '#F4F2EC',
@@ -32,17 +37,17 @@ export default defineConfig({
         categories: ['business', 'finance', 'productivity'],
         icons: [
           {
-            src: '/icons/icon-192.png',
+            src: `${base}icons/icon-192.png`,
             sizes: '192x192',
             type: 'image/png',
           },
           {
-            src: '/icons/icon-512.png',
+            src: `${base}icons/icon-512.png`,
             sizes: '512x512',
             type: 'image/png',
           },
           {
-            src: '/icons/icon-512-maskable.png',
+            src: `${base}icons/icon-512-maskable.png`,
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -51,7 +56,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json}'],
-        navigateFallback: '/index.html',
+        navigateFallback: `${base}index.html`,
         cleanupOutdatedCaches: true,
       },
       devOptions: {
