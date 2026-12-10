@@ -1,4 +1,8 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+This repository contains an Expo/React Native mobile application at the root and an offline React PWA in `web/`. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+
+## Web PWA (`web/`)
+
+The PWA is a separate Vite + React app. Its build, data layer (IndexedDB), styling, and gotchas are documented in `web/AGENTS.md`; read that before working in `web/`. Pure business logic is shared through `src/core`; when changing `src/core`, run `npm test` at the repo root and `npm run typecheck` in `web/`.
 
 ## Expo has changed — do not trust your training data
 
