@@ -23,6 +23,18 @@ Hecha con **Expo SDK 58 + React Native + TypeScript + expo-sqlite**.
   **Registrar abono** y **Marcar como pagado**.
 - **Respaldo local**: exporta e importa un archivo `.json` desde el Cuadre.
 
+## Versión web (PWA)
+
+La app también está publicada como PWA instalable para iPhone/Android:
+
+**https://jaipixel22.github.io/To-oStoreAPP/**
+
+- Vive en `web/` (Vite + React) y comparte la lógica de negocio de `src/core`.
+- Guarda los datos en el propio dispositivo (IndexedDB); no hay backend.
+- Se actualiza sola al hacer `push` a `main` con el workflow
+  `.github/workflows/deploy-web.yml`; la URL nunca cambia.
+- En iPhone: abrir en **Safari** → **Compartir** → **“Agregar a inicio”**.
+
 ## Requisitos
 
 - Node.js 20 o superior y npm.
@@ -51,8 +63,9 @@ npm run android   # abre el emulador/dispositivo Android
 npm run ios       # simulador iOS (requiere macOS)
 ```
 
-> La app está pensada para Android/iOS. La versión web de `expo-sqlite`
-> requiere configuración extra de WebAssembly, por eso no se incluye.
+> La app nativa está pensada para Android/iOS. La app web no usa `expo-sqlite`:
+> vive en `web/` y guarda los datos con IndexedDB, por eso funciona como PWA sin
+> WebAssembly.
 
 ## Verificación
 
