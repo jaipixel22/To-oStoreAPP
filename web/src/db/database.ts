@@ -1,8 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Movement, Payment } from '@core';
+import type { InventoryItem, Movement, Payment } from '@core';
 
 export const DB_NAME = 'tonostore-web';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 interface ToñoStoreDB extends DBSchema {
   movements: {
@@ -21,6 +21,14 @@ interface ToñoStoreDB extends DBSchema {
       'by-movementId': string;
       'by-paidOn': string;
       'by-createdAt': string;
+    };
+  };
+  inventory: {
+    key: string;
+    value: InventoryItem;
+    indexes: {
+      'by-name': string;
+      'by-updatedAt': string;
     };
   };
   meta: {
@@ -46,6 +54,11 @@ export function getDb(): Promise<IDBPDatabase<ToñoStoreDB>> {
           store.createIndex('by-movementId', 'movementId');
           store.createIndex('by-paidOn', 'paidOn');
           store.createIndex('by-createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('inventory')) {
+          const store = db.createObjectStore('inventory', { keyPath: 'id' });
+          store.createIndex('by-name', 'name');
+          store.createIndex('by-updatedAt', 'updatedAt');
         }
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta');

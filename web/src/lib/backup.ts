@@ -2,16 +2,20 @@ import {
   isDateKey,
   normalizeAmount,
   normalizePaymentMethod,
+  type InventoryItem,
   type Movement,
   type MovementStatus,
   type MovementType,
   type Payment,
   type PaymentMethod,
+  type SaleLine,
 } from '@core';
 import { loadLedger, replaceAllData } from '../db/repository';
 import { getMeta, META_LAST_BACKUP_AT, setMeta } from '../db/database';
 
-const FORMAT_VERSION = 1;
+/** Versión que se exporta. La 1 (sin inventario) todavía se puede importar. */
+const FORMAT_VERSION = 2;
+const SUPPORTED_FORMAT_VERSIONS = [1, 2];
 
 export interface BackupPayload {
   app: 'tonostore';
@@ -19,6 +23,8 @@ export interface BackupPayload {
   exportedAt: string;
   movements: Movement[];
   payments: Payment[];
+  /** null cuando el archivo es viejo (v1) y no trae inventario. */
+  inventory: InventoryItem[] | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,6 +37,34 @@ function isMovementType(value: unknown): value is MovementType {
 
 function isMovementStatus(value: unknown): value is MovementStatus {
   return value === 'paid' || value === 'pending';
+}
+
+function parseSaleLine(value: unknown, movementIndex: number, lineIndex: number): SaleLine {
+  if (!isRecord(value)) {
+    throw new Error(`Movimiento #${movementIndex + 1}, producto #${lineIndex + 1}: formato inválido.`);
+  }
+
+  const quantity = Math.round(Number(value.quantity));
+  const unitPrice = normalizeAmount(Number(value.unitPrice));
+
+  if (
+    typeof value.itemId !== 'string' ||
+    !value.itemId.trim() ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    !Number.isFinite(quantity) ||
+    quantity <= 0 ||
+    unitPrice < 0
+  ) {
+    throw new Error(`Movimiento #${movementIndex + 1}, producto #${lineIndex + 1}: datos inválidos.`);
+  }
+
+  return {
+    itemId: value.itemId,
+    name: value.name.trim(),
+    quantity,
+    unitPrice,
+  };
 }
 
 function parseMovement(value: unknown, index: number): Movement {
@@ -55,6 +89,10 @@ function parseMovement(value: unknown, index: number): Movement {
     throw new Error(`Movimiento #${index + 1}: datos incompletos o inválidos.`);
   }
 
+  const items = Array.isArray(value.items)
+    ? value.items.map((line, lineIndex) => parseSaleLine(line, index, lineIndex))
+    : null;
+
   return {
     id: value.id,
     type: value.type,
@@ -66,6 +104,7 @@ function parseMovement(value: unknown, index: number): Movement {
       typeof value.customerName === 'string' && value.customerName.trim()
         ? value.customerName
         : null,
+    items: items && items.length > 0 ? items : null,
     occurredOn: value.occurredOn,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
@@ -101,6 +140,47 @@ function parsePayment(value: unknown, index: number): Payment {
   };
 }
 
+function parseInventoryItem(value: unknown, index: number): InventoryItem {
+  if (!isRecord(value)) {
+    throw new Error(`Producto #${index + 1}: formato inválido.`);
+  }
+
+  const cost = normalizeAmount(Number(value.cost));
+  const price = normalizeAmount(Number(value.price));
+  const stock = normalizeAmount(Number(value.stock));
+  const minStock = Math.max(0, normalizeAmount(Number(value.minStock)));
+
+  if (
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !value.name.trim() ||
+    price < 0 ||
+    typeof value.createdAt !== 'string' ||
+    typeof value.updatedAt !== 'string'
+  ) {
+    throw new Error(`Producto #${index + 1}: datos incompletos o inválidos.`);
+  }
+
+  return {
+    id: value.id,
+    name: value.name.trim(),
+    category:
+      typeof value.category === 'string' && value.category.trim()
+        ? value.category.trim()
+        : null,
+    variant:
+      typeof value.variant === 'string' && value.variant.trim()
+        ? value.variant.trim()
+        : null,
+    cost: Math.max(0, cost),
+    price: Math.max(0, price),
+    stock,
+    minStock,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
 export function parseBackup(raw: string): BackupPayload {
   let data: unknown;
   try {
@@ -113,7 +193,8 @@ export function parseBackup(raw: string): BackupPayload {
     throw new Error('El archivo no parece ser un respaldo de ToñoStore.');
   }
 
-  if (data.formatVersion !== FORMAT_VERSION) {
+  const version = Number(data.formatVersion);
+  if (!SUPPORTED_FORMAT_VERSIONS.includes(version)) {
     throw new Error(`Versión de respaldo no soportada (${String(data.formatVersion)}).`);
   }
 
@@ -131,6 +212,11 @@ export function parseBackup(raw: string): BackupPayload {
     }
   }
 
+  const inventory =
+    version >= 2 && Array.isArray(data.inventory)
+      ? data.inventory.map(parseInventoryItem)
+      : null;
+
   return {
     app: 'tonostore',
     formatVersion: FORMAT_VERSION,
@@ -138,6 +224,7 @@ export function parseBackup(raw: string): BackupPayload {
       typeof data.exportedAt === 'string' ? data.exportedAt : new Date().toISOString(),
     movements,
     payments,
+    inventory,
   };
 }
 
@@ -158,6 +245,7 @@ export async function createBackupPayload(): Promise<BackupPayload> {
     exportedAt: new Date().toISOString(),
     movements: ledger.movements,
     payments: ledger.payments,
+    inventory: ledger.inventory,
   };
 }
 
@@ -174,20 +262,29 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 export type ShareResult = 'shared' | 'downloaded' | 'cancelled';
 
-/**
- * Exporta el respaldo y lo comparte con el menú nativo del iPhone cuando
- * está disponible (Archivos / iCloud Drive / WhatsApp). Si no, descarga.
- */
-export async function exportBackup(): Promise<{
+export interface ExportResult {
   result: ShareResult;
   filename: string;
   movements: number;
   payments: number;
-}> {
+  inventory: number;
+}
+
+/**
+ * Exporta el respaldo y lo comparte con el menú nativo del iPhone cuando
+ * está disponible (Archivos / iCloud Drive / WhatsApp). Si no, descarga.
+ */
+export async function exportBackup(): Promise<ExportResult> {
   const payload = await createBackupPayload();
   const filename = buildBackupFilename();
   const json = JSON.stringify(payload, null, 2);
   const file = new File([json], filename, { type: 'application/json' });
+  const counts = {
+    filename,
+    movements: payload.movements.length,
+    payments: payload.payments.length,
+    inventory: payload.inventory?.length ?? 0,
+  };
 
   // Web Share API con archivos (Safari iOS 15+ / PWA)
   const nav = navigator as Navigator & {
@@ -203,11 +300,11 @@ export async function exportBackup(): Promise<{
     try {
       await nav.share(shareData);
       await setMeta(META_LAST_BACKUP_AT, new Date().toISOString());
-      return { result: 'shared', filename, movements: payload.movements.length, payments: payload.payments.length };
+      return { result: 'shared', ...counts };
     } catch (err) {
       // El usuario canceló el share sheet: no descargamos para no duplicar.
       if (err instanceof DOMException && err.name === 'AbortError') {
-        return { result: 'cancelled', filename, movements: payload.movements.length, payments: payload.payments.length };
+        return { result: 'cancelled', ...counts };
       }
       // Otro error (p. ej. share de archivos no soportado en este contexto): fallback.
     }
@@ -215,7 +312,7 @@ export async function exportBackup(): Promise<{
 
   downloadBlob(new Blob([json], { type: 'application/json' }), filename);
   await setMeta(META_LAST_BACKUP_AT, new Date().toISOString());
-  return { result: 'downloaded', filename, movements: payload.movements.length, payments: payload.payments.length };
+  return { result: 'downloaded', ...counts };
 }
 
 export async function pickBackupFile(): Promise<{ name: string; payload: BackupPayload } | null> {
@@ -262,7 +359,11 @@ export async function pickBackupFile(): Promise<{ name: string; payload: BackupP
 }
 
 export async function importBackup(payload: BackupPayload): Promise<void> {
-  await replaceAllData({ movements: payload.movements, payments: payload.payments });
+  await replaceAllData({
+    movements: payload.movements,
+    payments: payload.payments,
+    inventory: payload.inventory ?? undefined,
+  });
 }
 
 export async function getLastBackupAt(): Promise<Date | null> {

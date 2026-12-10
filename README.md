@@ -21,6 +21,10 @@ Hecha con **Expo SDK 58 + React Native + TypeScript + expo-sqlite**.
   WhatsApp u otra app.
 - **Pendientes**: fiados y apartados con saldo, barra de abonos,
   **Registrar abono** y **Marcar como pagado**.
+- **Inventario**: productos con costo, precio, stock y alerta de bajo stock.
+  Al vender eliges uno o varios productos y las unidades se descuentan solas;
+  si editas o eliminas la venta, el stock se ajusta. Muestra lo que queda y lo
+  que se ha vendido de cada producto. _(Disponible en la versión web/PWA.)_
 - **Respaldo local**: exporta e importa un archivo `.json` desde el Cuadre.
 
 ## Versión web (PWA)
@@ -70,7 +74,7 @@ npm run ios       # simulador iOS (requiere macOS)
 ## Verificación
 
 ```bash
-npm test           # 14 pruebas del núcleo de cálculos
+npm test           # 17 pruebas del núcleo de cálculos
 npm run typecheck  # tsc --noEmit
 npm run lint       # expo lint
 npx expo-doctor    # diagnóstico de dependencias y configuración
@@ -106,9 +110,11 @@ npx expo-doctor    # diagnóstico de dependencias y configuración
 En la pestaña **Cuadre**:
 
 - **Exportar**: crea `tonostore-respaldo-AAAA-MM-DD-HHmm.json` y abre el menú del
-  teléfono para guardarlo en Archivos, Drive o enviarlo por WhatsApp.
+  teléfono para guardarlo en Archivos, Drive o enviarlo por WhatsApp. Incluye
+  movimientos, abonos e inventario.
 - **Importar**: busca un `.json`, valida el formato y **reemplaza** los datos
-  locales. La app pide confirmación antes de borrar lo actual.
+  locales. La app pide confirmación antes de borrar lo actual. Los respaldos
+  viejos (sin inventario) se pueden importar y conservan el inventario actual.
 
 Guarda una copia fuera del teléfono de vez en cuando: si se desinstala la app,
 los datos locales se pierden.
@@ -124,7 +130,7 @@ src/
     (tabs)/cuadre.tsx       # Cuadre semanal / rango + respaldos
     (tabs)/pendientes.tsx   # Fiados y abonos
   core/                     # lógica pura, sin React Native (probada con node:test)
-    types.ts  dates.ts  money.ts  summaries.ts  summaryText.ts  constants.ts
+    types.ts  dates.ts  money.ts  inventory.ts  summaries.ts  summaryText.ts  constants.ts
   db/
     schema.ts               # migración SQLite v1 → v2 (COP + métodos de pago)
     repository.ts           # CRUD de movimientos y abonos
@@ -132,5 +138,9 @@ src/
   data/LedgerProvider.tsx   # estado global y refresco desde SQLite
   components/               # modales y componentes de UI
   theme.ts                  # colores, espaciados y sombras
+web/                        # PWA (Vite + React + IndexedDB)
+  src/App.tsx               # Libreta, Inventario, Cuadre y Pendientes
+  src/db/database.ts        # IndexedDB v2: movimientos, abonos e inventario
+  src/lib/backup.ts         # respaldo .json con inventario
 tests/core.test.mjs         # pruebas de la lógica de negocio
 ```

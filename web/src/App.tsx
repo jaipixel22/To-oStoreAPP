@@ -6,11 +6,14 @@ import {
   formatLongDate,
   formatMoney,
   formatRangeLabel,
+  getInventoryStats,
   getOutstandingSales,
   getSaleBalance,
   getSaleBalances,
+  getSoldQuantities,
   isDateKey,
   isLegacyPaymentMethod,
+  itemStockLevel,
   movementsForDay,
   normalizeAmount,
   parseAmount,
@@ -18,19 +21,26 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS,
   QUICK_CONCEPTS,
+  saleItemsConcept,
+  saleItemsLabel,
+  saleLineTotal,
+  saleLinesTotal,
   STORE_NAME,
   summarizeDay,
   summarizeRange,
   todayKey,
   weekRange,
   type DateRange,
+  type InventoryItem,
   type Movement,
   type MovementStatus,
   type MovementType,
   type PaymentMethod,
   type SaleBalance,
+  type SaleLine,
 } from '@core';
 import { useLedger } from './lib/useLedger';
+import type { InventoryItemInput } from './db/repository';
 import {
   daysSince,
   exportBackup,
@@ -52,12 +62,15 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconBook,
+  IconBox,
   IconChart,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
   IconClose,
   IconDownload,
+  IconEdit,
+  IconMinus,
   IconPlus,
   IconSearch,
   IconShare,
@@ -67,7 +80,7 @@ import {
   IconWallet,
 } from './components/Icons';
 
-type Tab = 'hoy' | 'cuadre' | 'pendientes';
+type Tab = 'hoy' | 'inventario' | 'cuadre' | 'pendientes';
 
 const METHOD_OPTIONS = PAYMENT_METHODS.map((m) => ({
   value: m,
@@ -88,7 +101,7 @@ function initials(name: string | null): string {
 
 export default function App() {
   const ledger = useLedger();
-  const { movements, payments, loading, error, refresh } = ledger;
+  const { movements, payments, inventory, loading, error, refresh } = ledger;
 
   const [tab, setTab] = useState<Tab>('hoy');
   const [today, setToday] = useState(todayKey());
@@ -106,6 +119,11 @@ export default function App() {
   // Movement modal
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Movement | null>(null);
+  const [seedItems, setSeedItems] = useState<SaleLine[] | null>(null);
+
+  // Inventory product modal
+  const [productFormOpen, setProductFormOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
 
   // Payment modal
   const [paymentTarget, setPaymentTarget] = useState<SaleBalance | null>(null);
@@ -173,8 +191,12 @@ export default function App() {
     try {
       const picked = await pickBackupFile();
       if (!picked) return;
+      const backupInventory = picked.payload.inventory;
+      const inventoryText = backupInventory
+        ? `${inventory.length} productos de inventario por ${backupInventory.length}`
+        : 'el inventario actual se conserva';
       const ok = window.confirm(
-        `Importar "${picked.name}" reemplazará TODOS los datos actuales (${movements.length} movimientos, ${payments.length} abonos) por los del respaldo (${picked.payload.movements.length} movimientos, ${picked.payload.payments.length} abonos).\n\n¿Continuar?`,
+        `Importar "${picked.name}" reemplazará TODOS los datos actuales (${movements.length} movimientos, ${payments.length} abonos, ${inventoryText}).\n\n¿Continuar?`,
       );
       if (!ok) return;
       await importBackup(picked.payload);
@@ -188,7 +210,7 @@ export default function App() {
     } finally {
       setBackupBusy(null);
     }
-  }, [movements.length, payments.length, refresh]);
+  }, [movements.length, payments.length, inventory.length, refresh]);
 
   const backupAgeDays = daysSince(lastBackupAt);
   const needsBackup =
@@ -202,8 +224,15 @@ export default function App() {
     return map;
   }, [movements, payments]);
 
-  const openNew = () => { setEditing(null); setFormOpen(true); };
-  const openEdit = (m: Movement) => { setEditing(m); setFormOpen(true); };
+  const openNew = () => { setEditing(null); setSeedItems(null); setFormOpen(true); };
+  const openEdit = (m: Movement) => { setEditing(m); setSeedItems(null); setFormOpen(true); };
+  const openSell = (item: InventoryItem) => {
+    setEditing(null);
+    setSeedItems([{ itemId: item.id, name: item.name, quantity: 1, unitPrice: item.price }]);
+    setFormOpen(true);
+  };
+  const openNewProduct = () => { setEditingItem(null); setProductFormOpen(true); };
+  const openEditProduct = (item: InventoryItem) => { setEditingItem(item); setProductFormOpen(true); };
 
   // When a movement is saved/deleted, also refresh storage estimate lightly
   const wrapMutation = async <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -310,6 +339,15 @@ export default function App() {
                   onEdit={openEdit}
                 />
               )}
+              {tab === 'inventario' && (
+                <InventoryTab
+                  inventory={inventory}
+                  movements={movements}
+                  onNew={openNewProduct}
+                  onEdit={openEditProduct}
+                  onSell={openSell}
+                />
+              )}
               {tab === 'cuadre' && (
                 <CuadreTab
                   movements={movements}
@@ -336,8 +374,9 @@ export default function App() {
 
         {/* Bottom tab bar */}
         <nav className="tabbar-safe fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[#FBFAF7]/95 backdrop-blur">
-          <div className="mx-auto grid max-w-xl grid-cols-3 gap-1 px-3 pt-2">
+          <div className="mx-auto grid max-w-xl grid-cols-4 gap-1 px-3 pt-2">
             <TabButton active={tab === 'hoy'} onClick={() => setTab('hoy')} icon={<IconBook size={22} />} label="Libreta" />
+            <TabButton active={tab === 'inventario'} onClick={() => setTab('inventario')} icon={<IconBox size={22} />} label="Inventario" />
             <TabButton active={tab === 'cuadre'} onClick={() => setTab('cuadre')} icon={<IconChart size={22} />} label="Cuadre" />
             <TabButton active={tab === 'pendientes'} onClick={() => setTab('pendientes')} icon={<IconWallet size={22} />} label="Pendientes" />
           </div>
@@ -348,6 +387,8 @@ export default function App() {
       {formOpen && (
         <MovementModal
           initial={editing}
+          inventory={inventory}
+          seedItems={seedItems}
           onClose={() => setFormOpen(false)}
           onSave={async (input, id) => {
             await wrapMutation(async () => {
@@ -358,10 +399,32 @@ export default function App() {
             showToast(id ? 'Movimiento actualizado.' : 'Movimiento anotado.');
           }}
           onDelete={editing ? async () => {
-            if (!window.confirm('¿Eliminar esta anotación? Si es una venta con abonos, también se eliminarán.')) return;
+            if (!window.confirm('¿Eliminar esta anotación? Si es una venta con productos, las unidades vuelven al inventario.')) return;
             await wrapMutation(() => ledger.deleteMovement(editing.id));
             setFormOpen(false);
             showToast('Movimiento eliminado.');
+          } : undefined}
+        />
+      )}
+
+      {/* Inventory product modal */}
+      {productFormOpen && (
+        <ProductModal
+          initial={editingItem}
+          onClose={() => setProductFormOpen(false)}
+          onSave={async (input, id) => {
+            await wrapMutation(async () => {
+              if (id) await ledger.updateInventoryItem(id, input);
+              else await ledger.createInventoryItem(input);
+            });
+            setProductFormOpen(false);
+            showToast(id ? 'Producto actualizado.' : 'Producto agregado al inventario.');
+          }}
+          onDelete={editingItem ? async () => {
+            if (!window.confirm('¿Eliminar este producto del inventario? Las ventas ya anotadas conservan su historial.')) return;
+            await wrapMutation(() => ledger.deleteInventoryItem(editingItem.id));
+            setProductFormOpen(false);
+            showToast('Producto eliminado del inventario.');
           } : undefined}
         />
       )}
@@ -554,6 +617,9 @@ function MovementRow({
             {isSale ? '+' : '−'}{formatMoney(movement.amount)}
           </p>
         </div>
+        {movement.items && movement.items.length > 0 && (
+          <p className="mt-0.5 truncate text-xs font-medium text-inksoft">{saleItemsLabel(movement.items)}</p>
+        )}
         <div className="mt-0.5 flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted">
             {PAYMENT_METHOD_EMOJI[movement.paymentMethod]} {PAYMENT_METHOD_LABELS[movement.paymentMethod]}
@@ -579,6 +645,241 @@ function StatusPill({ status }: { status: MovementStatus }) {
       <span className={cn('h-1.5 w-1.5 rounded-full', pending ? 'bg-warning' : 'bg-success')} />
       {pending ? 'Pendiente' : 'Pagado'}
     </span>
+  );
+}
+
+/* -------------------------------- Inventario -------------------------------- */
+type InventoryFilter = 'all' | 'low' | 'out';
+
+function InventoryTab({
+  inventory,
+  movements,
+  onNew,
+  onEdit,
+  onSell,
+}: {
+  inventory: InventoryItem[];
+  movements: Movement[];
+  onNew: () => void;
+  onEdit: (item: InventoryItem) => void;
+  onSell: (item: InventoryItem) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<InventoryFilter>('all');
+
+  const stats = useMemo(() => getInventoryStats(inventory), [inventory]);
+  const sold = useMemo(() => getSoldQuantities(movements), [movements]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return inventory.filter((item) => {
+      const level = itemStockLevel(item);
+      if (filter === 'low' && level === 'ok') return false;
+      if (filter === 'out' && level !== 'out') return false;
+      if (!q) return true;
+      return [item.name, item.category ?? '', item.variant ?? ''].some((value) =>
+        value.toLowerCase().includes(q),
+      );
+    });
+  }, [inventory, query, filter]);
+
+  return (
+    <div className="space-y-4">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">Tu tienda</p>
+          <h1 className="mt-0.5 text-[32px] font-extrabold leading-none tracking-tight text-ink">Inventario</h1>
+          <p className="mt-1 text-sm text-muted">Lo que tienes, lo que queda y lo que vendes.</p>
+        </div>
+        <button
+          onClick={onNew}
+          className="mt-1 inline-flex min-h-[44px] flex-none items-center gap-2 rounded-full bg-accent px-4 text-sm font-extrabold text-white shadow-card active:scale-[0.98]"
+        >
+          <IconPlus size={18} /> Agregar
+        </button>
+      </header>
+
+      <section className="rounded-[26px] bg-ink p-5 text-white shadow-float">
+        <p className="text-[12px] font-extrabold uppercase tracking-[0.1em] text-white/65">Valor de venta del inventario</p>
+        <p className="mt-1 text-[38px] font-extrabold leading-none tracking-tight">{formatMoney(stats.saleValue)}</p>
+        <div className="mt-4 h-px bg-white/15" />
+        <div className="mt-4 grid grid-cols-3 gap-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-white/60">Productos</p>
+            <p className="mt-1 text-lg font-extrabold">{stats.itemCount}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-white/60">Unidades</p>
+            <p className="mt-1 text-lg font-extrabold">{stats.unitCount}</p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-white/60">Al costo</p>
+            <p className="mt-1 text-lg font-extrabold">{formatMoney(stats.costValue)}</p>
+          </div>
+        </div>
+      </section>
+
+      {stats.lowStockCount > 0 && (
+        <button
+          onClick={() => setFilter('low')}
+          className="flex w-full items-center gap-3 rounded-2xl border border-[#F2D58A] bg-warningsoft p-3 text-left shadow-card active:scale-[0.99]"
+        >
+          <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white text-warning">
+            <IconAlert size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-extrabold text-ink">
+              {stats.lowStockCount} {stats.lowStockCount === 1 ? 'producto' : 'productos'} por agotarse
+            </p>
+            <p className="text-xs text-inksoft">
+              {stats.outOfStockCount > 0
+                ? `${stats.outOfStockCount} agotado${stats.outOfStockCount === 1 ? '' : 's'} · toca para revisarlos`
+                : 'Revisa qué te queda y repón a tiempo.'}
+            </p>
+          </div>
+          <IconChevronRight size={16} className="flex-none text-warning" />
+        </button>
+      )}
+
+      <div className="flex min-h-[50px] items-center gap-2 rounded-2xl border border-border bg-surface px-3 shadow-card">
+        <IconSearch size={18} className="flex-none text-faint" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar producto, categoría o talla…"
+          className="min-h-[48px] w-full bg-transparent text-[16px] text-ink placeholder:text-faint outline-none"
+          aria-label="Buscar en el inventario"
+        />
+        {query && (
+          <button onClick={() => setQuery('')} className="flex h-9 w-9 items-center justify-center rounded-full text-faint" aria-label="Limpiar búsqueda">
+            <IconClose size={18} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Chip active={filter === 'all'} onClick={() => setFilter('all')}>Todos ({inventory.length})</Chip>
+        <Chip active={filter === 'low'} onClick={() => setFilter('low')}>Bajo stock ({stats.lowStockCount})</Chip>
+        <Chip active={filter === 'out'} onClick={() => setFilter('out')}>Agotados ({stats.outOfStockCount})</Chip>
+      </div>
+
+      {inventory.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-borderstrong bg-surface p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accentsoft text-accent">
+            <IconBox size={24} />
+          </div>
+          <p className="mt-3 text-base font-extrabold text-ink">Tu inventario está vacío</p>
+          <p className="mt-1 text-sm text-muted">Agrega los productos que tienes y controla lo que te queda.</p>
+          <button
+            onClick={onNew}
+            className="mt-4 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-extrabold text-white"
+          >
+            <IconPlus size={18} /> Agregar primer producto
+          </button>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-borderstrong bg-surface p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-bg text-muted">
+            <IconSearch size={24} />
+          </div>
+          <p className="mt-3 text-base font-extrabold text-ink">Sin resultados</p>
+          <p className="mt-1 text-sm text-muted">Prueba con otro nombre o cambia el filtro.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visible.map((item) => (
+            <InventoryCard
+              key={item.id}
+              item={item}
+              soldCount={sold[item.id] ?? 0}
+              onSell={() => onSell(item)}
+              onEdit={() => onEdit(item)}
+            />
+          ))}
+        </div>
+      )}
+
+      {inventory.length > 0 && (
+        <p className="px-1 text-center text-xs text-faint">
+          Al vender, las unidades se descuentan solas del inventario.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function InventoryCard({
+  item,
+  soldCount,
+  onSell,
+  onEdit,
+}: {
+  item: InventoryItem;
+  soldCount: number;
+  onSell: () => void;
+  onEdit: () => void;
+}) {
+  const level = itemStockLevel(item);
+  const stockTone =
+    level === 'out'
+      ? 'bg-dangersoft text-danger'
+      : level === 'low'
+        ? 'bg-warningsoft text-warning'
+        : 'bg-successsoft text-success';
+  const stockLabel =
+    level === 'out' ? 'Agotado' : level === 'low' ? `Quedan ${item.stock}` : `${item.stock} disponibles`;
+  const margin = normalizeAmount(item.price - item.cost);
+  const meta = [item.category, item.variant].filter(Boolean).join(' · ');
+
+  return (
+    <article className="rounded-2xl border border-border bg-surface p-4 shadow-card">
+      <div className="flex items-start gap-3">
+        <div className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl bg-[#ECEAE3] text-ink">
+          <IconBox size={22} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-[16px] font-extrabold text-ink">{item.name}</p>
+              <p className="truncate text-xs text-muted">{meta || 'Sin categoría'}</p>
+            </div>
+            <span className={cn('flex-none rounded-full px-2.5 py-1 text-[11px] font-extrabold', stockTone)}>
+              {stockLabel}
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span className="text-[15px] font-extrabold text-ink">{formatMoney(item.price)}</span>
+            {item.cost > 0 && <span>Costo {formatMoney(item.cost)}</span>}
+            {soldCount > 0 && <span className="font-semibold text-success">Vendidos: {soldCount}</span>}
+          </div>
+          {item.cost > 0 && margin > 0 && (
+            <p className="mt-1 text-[11px] text-faint">Ganancia por unidad: {formatMoney(margin)}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button
+          onClick={onSell}
+          disabled={level === 'out'}
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-ink px-3 text-sm font-bold text-white active:scale-[0.99] disabled:opacity-50"
+        >
+          <IconPlus size={16} /> {level === 'out' ? 'Sin stock' : 'Vender'}
+        </button>
+        <button
+          onClick={onEdit}
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-borderstrong bg-bg px-3 text-sm font-bold text-ink active:scale-[0.99]"
+        >
+          <IconEdit size={16} /> Editar
+        </button>
+      </div>
+
+      {level !== 'ok' && (
+        <p className="mt-2 text-[11px] font-semibold text-warning">
+          Alerta de stock: {item.minStock} unidad{item.minStock === 1 ? '' : 'es'}.
+        </p>
+      )}
+    </article>
   );
 }
 
@@ -774,7 +1075,7 @@ function CuadreTab({
           <div>
             <h2 className="text-base font-extrabold text-ink">Respaldo local</h2>
             <p className="mt-0.5 text-[13px] leading-5 text-muted">
-              Exporta un .json a <span className="font-semibold text-inksoft">Archivos / iCloud / WhatsApp</span> o restaura una copia.
+              Exporta un .json a <span className="font-semibold text-inksoft">Archivos / iCloud / WhatsApp</span> o restaura una copia. Incluye movimientos, abonos e inventario.
             </p>
           </div>
         </div>
@@ -991,11 +1292,15 @@ function PendingCard({ sale, onAbono, onSettle }: { sale: SaleBalance; onAbono: 
 /* -------------------------------- Movement Modal -------------------------------- */
 function MovementModal({
   initial,
+  inventory,
+  seedItems,
   onClose,
   onSave,
   onDelete,
 }: {
   initial: Movement | null;
+  inventory: InventoryItem[];
+  seedItems?: SaleLine[] | null;
   onClose: () => void;
   onSave: (input: {
     type: MovementType;
@@ -1004,32 +1309,110 @@ function MovementModal({
     paymentMethod: PaymentMethod;
     status: MovementStatus;
     customerName: string | null;
+    items: SaleLine[] | null;
     occurredOn?: string;
   }, id?: string) => Promise<void>;
   onDelete?: () => Promise<void>;
 }) {
+  const startingLines = initial?.items ?? seedItems ?? [];
   const [type, setType] = useState<MovementType>(initial?.type ?? 'sale');
-  const [amountText, setAmountText] = useState(initial ? String(normalizeAmount(initial.amount)) : '');
-  const [concept, setConcept] = useState(initial?.concept ?? '');
+  const [lines, setLines] = useState<SaleLine[]>(startingLines);
+  const [amountText, setAmountText] = useState(
+    initial
+      ? String(normalizeAmount(initial.amount))
+      : seedItems && seedItems.length > 0
+        ? String(saleLinesTotal(seedItems))
+        : '',
+  );
+  const [concept, setConcept] = useState(
+    initial?.concept ?? (seedItems && seedItems.length > 0 ? saleItemsConcept(seedItems) : ''),
+  );
   const [method, setMethod] = useState<PaymentMethod>(initial?.paymentMethod ?? 'cash');
   const [status, setStatus] = useState<MovementStatus>(initial?.status ?? 'paid');
   const [customerName, setCustomerName] = useState(initial?.customerName ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState('');
 
   const methodOptions =
     initial && isLegacyPaymentMethod(initial.paymentMethod)
       ? [...METHOD_OPTIONS, { value: initial.paymentMethod, label: PAYMENT_METHOD_LABELS[initial.paymentMethod], emoji: PAYMENT_METHOD_EMOJI[initial.paymentMethod] }]
       : METHOD_OPTIONS;
 
-  const parsedAmount = parseAmount(amountText);
+  // Unidades que la venta ya tenía descontadas: al editar se pueden volver a elegir.
+  const baselineById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of initial?.items ?? []) {
+      map.set(line.itemId, line.quantity);
+    }
+    return map;
+  }, [initial]);
+
+  const maxFor = (item: InventoryItem) =>
+    Math.max(0, item.stock + (baselineById.get(item.id) ?? 0));
+
+  const itemsTotal = saleLinesTotal(lines);
+  const usesItems = type === 'sale' && lines.length > 0;
+  const parsedAmount = usesItems ? itemsTotal : parseAmount(amountText);
   const isPendingSale = type === 'sale' && status === 'pending';
+
+  const setItemQuantity = (item: InventoryItem, next: number) => {
+    const quantity = Math.min(Math.max(0, Math.round(next)), maxFor(item));
+    setLines((prev) => {
+      if (quantity <= 0) {
+        return prev.filter((line) => line.itemId !== item.id);
+      }
+      const existing = prev.find((line) => line.itemId === item.id);
+      if (existing) {
+        return prev.map((line) =>
+          line.itemId === item.id
+            ? { ...line, quantity, name: item.name, unitPrice: item.price }
+            : line,
+        );
+      }
+      return [...prev, { itemId: item.id, name: item.name, quantity, unitPrice: item.price }];
+    });
+    setError(null);
+  };
+
+  const changeLineQuantity = (line: SaleLine, delta: number) => {
+    const item = inventory.find((candidate) => candidate.id === line.itemId);
+    const max = item ? maxFor(item) : line.quantity;
+    const next = Math.min(Math.max(0, line.quantity + delta), Math.max(max, line.quantity));
+    setLines((prev) =>
+      prev
+        .map((candidate) =>
+          candidate.itemId === line.itemId ? { ...candidate, quantity: next } : candidate,
+        )
+        .filter((candidate) => candidate.quantity > 0),
+    );
+  };
+
+  const removeLine = (itemId: string) => {
+    setLines((prev) => prev.filter((line) => line.itemId !== itemId));
+  };
+
+  const pickerItems = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return inventory;
+    return inventory.filter((item) =>
+      [item.name, item.category ?? '', item.variant ?? ''].some((value) =>
+        value.toLowerCase().includes(q),
+      ),
+    );
+  }, [inventory, pickerQuery]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = parseAmount(amountText);
-    if (!amount) { setError('Escribe un monto mayor que cero.'); return; }
-    if (!concept.trim()) { setError('Escribe un concepto o elige uno rápido.'); return; }
+    const items = type === 'sale' && lines.length > 0 ? lines : null;
+    const amount = items ? saleLinesTotal(items) : parseAmount(amountText);
+    if (!amount) {
+      setError(items ? 'Los productos elegidos no tienen un precio válido.' : 'Escribe un monto mayor que cero.');
+      return;
+    }
+    const finalConcept = concept.trim() || (items ? saleItemsConcept(items) : '');
+    if (!finalConcept) { setError('Escribe un concepto o elige uno rápido.'); return; }
     if (isPendingSale && !customerName.trim()) { setError('Un pendiente necesita el nombre del cliente.'); return; }
 
     setSaving(true);
@@ -1038,10 +1421,11 @@ function MovementModal({
       await onSave({
         type,
         amount,
-        concept: concept.trim(),
+        concept: finalConcept,
         paymentMethod: method,
         status: type === 'expense' ? 'paid' : status,
         customerName: isPendingSale ? customerName.trim() : null,
+        items,
         occurredOn: initial?.occurredOn,
       }, initial?.id);
     } catch (err) {
@@ -1063,31 +1447,191 @@ function MovementModal({
           />
         </div>
 
-        <div>
-          <Label>Monto</Label>
-          <div className="flex items-center gap-2 rounded-2xl border border-borderstrong bg-surface px-4 py-2 shadow-card">
-            <span className="text-2xl font-extrabold text-muted">$</span>
-            <input
-              inputMode="numeric"
-              pattern="[0-9]*"
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value.replace(/[^0-9.,]/g, ''))}
-              placeholder="50000"
-              className="min-h-[52px] w-full bg-transparent text-[28px] font-extrabold tracking-tight text-ink placeholder:text-faint outline-none"
-              autoFocus
-              aria-label="Monto del movimiento"
-            />
+        {usesItems ? (
+          <div>
+            <Label>Total de la venta</Label>
+            <div className="rounded-2xl border border-borderstrong bg-successsoft px-4 py-3">
+              <p className="text-[28px] font-extrabold leading-tight tracking-tight text-ink">{formatMoney(itemsTotal)}</p>
+              <p className="mt-0.5 text-xs text-inksoft">
+                Se calcula con los productos elegidos. Al guardar se descuentan del inventario.
+              </p>
+            </div>
           </div>
-          {parsedAmount ? <p className="mt-1.5 text-sm font-semibold text-success">{formatMoney(parsedAmount)}</p> : null}
-          <p className="mt-1 text-xs text-muted">Pesos colombianos (COP), sin centavos. Ej. 50000 = $ 50.000.</p>
-        </div>
+        ) : (
+          <div>
+            <Label>Monto</Label>
+            <div className="flex items-center gap-2 rounded-2xl border border-borderstrong bg-surface px-4 py-2 shadow-card">
+              <span className="text-2xl font-extrabold text-muted">$</span>
+              <input
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value.replace(/[^0-9.,]/g, ''))}
+                placeholder="50000"
+                className="min-h-[52px] w-full bg-transparent text-[28px] font-extrabold tracking-tight text-ink placeholder:text-faint outline-none"
+                autoFocus
+                aria-label="Monto del movimiento"
+              />
+            </div>
+            {parsedAmount ? <p className="mt-1.5 text-sm font-semibold text-success">{formatMoney(parsedAmount)}</p> : null}
+            <p className="mt-1 text-xs text-muted">Pesos colombianos (COP), sin centavos. Ej. 50000 = $ 50.000.</p>
+          </div>
+        )}
+
+        {type === 'sale' && (
+          <div>
+            <Label>Productos del inventario (opcional)</Label>
+            {inventory.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-borderstrong bg-surface px-4 py-3 text-sm leading-5 text-muted">
+                Aún no tienes productos. Agrégalos en la pestaña <span className="font-bold text-ink">Inventario</span> para que se descuenten solos al vender.
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen((open) => !open)}
+                  className="flex min-h-[50px] w-full items-center justify-between gap-3 rounded-xl border border-dashed border-borderstrong bg-surface px-4 py-2 text-left"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2 text-sm font-bold text-ink">
+                    <IconBox size={18} className="flex-none text-accent" />
+                    <span className="truncate">
+                      {lines.length > 0
+                        ? `${lines.length} ${lines.length === 1 ? 'producto elegido' : 'productos elegidos'}`
+                        : 'Elegir productos del inventario'}
+                    </span>
+                  </span>
+                  <span className="flex-none text-xs font-bold text-accent">{pickerOpen ? 'Ocultar' : 'Abrir'}</span>
+                </button>
+
+                {lines.length > 0 && (
+                  <div className="mt-2 space-y-2">
+                    {lines.map((line) => {
+                      const item = inventory.find((candidate) => candidate.id === line.itemId);
+                      const max = item ? maxFor(item) : line.quantity;
+                      return (
+                        <div key={line.itemId} className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-ink">{line.name}</p>
+                            <p className="text-[11px] text-muted">
+                              {formatMoney(line.unitPrice)} c/u · {formatMoney(saleLineTotal(line))}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => changeLineQuantity(line, -1)}
+                              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-bg text-ink active:scale-95"
+                              aria-label={`Quitar una unidad de ${line.name}`}
+                            >
+                              <IconMinus size={16} />
+                            </button>
+                            <span className="w-7 text-center text-sm font-extrabold text-ink">{line.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => changeLineQuantity(line, 1)}
+                              disabled={line.quantity >= max}
+                              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-bg text-ink active:scale-95 disabled:opacity-40"
+                              aria-label={`Agregar una unidad de ${line.name}`}
+                            >
+                              <IconPlus size={16} />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeLine(line.itemId)}
+                            className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-faint"
+                            aria-label={`Quitar ${line.name}`}
+                          >
+                            <IconClose size={16} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {pickerOpen && (
+                  <div className="mt-2 rounded-2xl border border-border bg-soft p-3">
+                    <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3">
+                      <IconSearch size={16} className="flex-none text-faint" />
+                      <input
+                        value={pickerQuery}
+                        onChange={(e) => setPickerQuery(e.target.value)}
+                        placeholder="Buscar producto…"
+                        className="min-h-[44px] w-full bg-transparent text-[15px] text-ink placeholder:text-faint outline-none"
+                        aria-label="Buscar producto para vender"
+                      />
+                      {pickerQuery && (
+                        <button type="button" onClick={() => setPickerQuery('')} className="flex h-8 w-8 items-center justify-center rounded-full text-faint" aria-label="Limpiar búsqueda">
+                          <IconClose size={16} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                      {pickerItems.map((item) => {
+                        const qty = lines.find((line) => line.itemId === item.id)?.quantity ?? 0;
+                        const max = maxFor(item);
+                        const unavailable = max <= 0;
+                        return (
+                          <div key={item.id} className="flex items-center gap-2 rounded-xl bg-surface px-3 py-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-bold text-ink">{item.name}</p>
+                              <p className="text-[11px] text-muted">
+                                {formatMoney(item.price)} · {unavailable ? 'sin stock' : `${max} disponibles`}
+                                {qty > 0 ? ` · ${qty} elegido${qty === 1 ? '' : 's'}` : ''}
+                              </p>
+                            </div>
+                            {qty > 0 ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setItemQuantity(item, qty - 1)}
+                                  className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-bg text-ink"
+                                  aria-label={`Quitar una unidad de ${item.name}`}
+                                >
+                                  <IconMinus size={14} />
+                                </button>
+                                <span className="w-6 text-center text-sm font-extrabold text-ink">{qty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setItemQuantity(item, qty + 1)}
+                                  disabled={qty >= max}
+                                  className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-bg text-ink disabled:opacity-40"
+                                  aria-label={`Agregar una unidad de ${item.name}`}
+                                >
+                                  <IconPlus size={14} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setItemQuantity(item, 1)}
+                                disabled={unavailable}
+                                className="min-h-[36px] flex-none rounded-full bg-ink px-3 text-xs font-bold text-white disabled:opacity-40"
+                              >
+                                Agregar
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {pickerItems.length === 0 && (
+                        <p className="py-3 text-center text-sm text-muted">Sin coincidencias.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         <div>
           <Label>Concepto</Label>
           <input
-            value={concept}
+            value={concept || (usesItems ? saleItemsConcept(lines) : '')}
             onChange={(e) => setConcept(e.target.value)}
-            placeholder="Ej. Calzado, balón, transporte…"
+            placeholder={usesItems ? 'Se completa con los productos' : 'Ej. Calzado, balón, transporte…'}
             maxLength={80}
             className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
           />
@@ -1127,7 +1671,7 @@ function MovementModal({
                   maxLength={60}
                   className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
                 />
-                <p className="mt-1 text-xs text-muted">Queda como fiado/apartado hasta registrar el abono.</p>
+                <p className="mt-1 text-xs text-muted">Queda como fiado/apartado hasta registrar el abono. El stock se descuenta igual.</p>
               </div>
             )}
             {!isPendingSale && initial?.status === 'pending' && (
@@ -1162,6 +1706,221 @@ function MovementModal({
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-danger"
           >
             <IconTrash size={16} /> Eliminar movimiento
+          </button>
+        )}
+      </form>
+    </ModalShell>
+  );
+}
+
+/* -------------------------------- Product Modal -------------------------------- */
+const PRODUCT_CATEGORIES = QUICK_CONCEPTS.filter((concept) => concept !== 'Otro');
+
+function parseCount(raw: string): number {
+  const cleaned = raw.replace(/[^\d]/g, '');
+  if (!cleaned) return 0;
+  const value = Number(cleaned);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function ProductModal({
+  initial,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  initial: InventoryItem | null;
+  onClose: () => void;
+  onSave: (input: InventoryItemInput, id?: string) => Promise<void>;
+  onDelete?: () => Promise<void>;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [category, setCategory] = useState(initial?.category ?? '');
+  const [variant, setVariant] = useState(initial?.variant ?? '');
+  const [costText, setCostText] = useState(
+    initial && initial.cost > 0 ? String(normalizeAmount(initial.cost)) : '',
+  );
+  const [priceText, setPriceText] = useState(initial ? String(normalizeAmount(initial.price)) : '');
+  const [stockText, setStockText] = useState(initial ? String(initial.stock) : '');
+  const [minStockText, setMinStockText] = useState(initial ? String(initial.minStock) : '1');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const parsedPrice = parseAmount(priceText);
+  const parsedCost = costText.trim() ? parseAmount(costText) : 0;
+  const margin = parsedPrice !== null ? normalizeAmount(parsedPrice - (parsedCost ?? 0)) : null;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) { setError('Escribe el nombre del producto.'); return; }
+
+    const price = parseAmount(priceText);
+    if (!price) { setError('Escribe un precio de venta mayor que cero.'); return; }
+
+    let cost = 0;
+    if (costText.trim()) {
+      const parsed = parseAmount(costText);
+      if (parsed === null) {
+        setError('El costo debe ser un monto válido (puedes dejarlo vacío).');
+        return;
+      }
+      cost = parsed;
+    }
+
+    const stock = parseCount(stockText);
+    const minStock = parseCount(minStockText);
+
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        name: name.trim(),
+        category: category.trim() || null,
+        variant: variant.trim() || null,
+        cost,
+        price,
+        stock,
+        minStock,
+      }, initial?.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el producto.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell title={initial ? 'Editar producto' : 'Nuevo producto'} eyebrow="Inventario" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-5">
+        <div>
+          <Label>Nombre del producto</Label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ej. Camisa manga corta, balón #5…"
+            maxLength={80}
+            autoFocus
+            className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
+          />
+        </div>
+
+        <div>
+          <Label>Categoría</Label>
+          <input
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            placeholder="Ej. Calzado, ropa, accesorio…"
+            maxLength={40}
+            className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            {PRODUCT_CATEGORIES.map((option) => (
+              <Chip key={option} active={category === option} onClick={() => setCategory(option)}>{option}</Chip>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <Label>Detalle o talla (opcional)</Label>
+          <input
+            value={variant}
+            onChange={(e) => setVariant(e.target.value)}
+            placeholder="Ej. Talla M, color negro, unidad…"
+            maxLength={60}
+            className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <Label>Costo (opcional)</Label>
+            <div className="flex items-center gap-1 rounded-xl border border-borderstrong bg-surface px-3">
+              <span className="text-sm font-extrabold text-muted">$</span>
+              <input
+                inputMode="numeric"
+                value={costText}
+                onChange={(e) => setCostText(e.target.value.replace(/[^0-9.,]/g, ''))}
+                placeholder="0"
+                className="min-h-[50px] w-full bg-transparent text-[16px] text-ink placeholder:text-faint outline-none"
+                aria-label="Costo del producto"
+              />
+            </div>
+          </label>
+          <label className="block">
+            <Label>Precio de venta</Label>
+            <div className="flex items-center gap-1 rounded-xl border border-borderstrong bg-surface px-3">
+              <span className="text-sm font-extrabold text-muted">$</span>
+              <input
+                inputMode="numeric"
+                value={priceText}
+                onChange={(e) => setPriceText(e.target.value.replace(/[^0-9.,]/g, ''))}
+                placeholder="50000"
+                className="min-h-[50px] w-full bg-transparent text-[16px] text-ink placeholder:text-faint outline-none"
+                aria-label="Precio de venta"
+              />
+            </div>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <Label>Cantidad disponible</Label>
+            <input
+              inputMode="numeric"
+              value={stockText}
+              onChange={(e) => setStockText(e.target.value.replace(/[^\d]/g, ''))}
+              placeholder="0"
+              className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
+              aria-label="Cantidad disponible"
+            />
+          </label>
+          <label className="block">
+            <Label>Alerta de stock</Label>
+            <input
+              inputMode="numeric"
+              value={minStockText}
+              onChange={(e) => setMinStockText(e.target.value.replace(/[^\d]/g, ''))}
+              placeholder="1"
+              className="min-h-[50px] w-full rounded-xl border border-borderstrong bg-surface px-4 text-[16px] text-ink placeholder:text-faint outline-none"
+              aria-label="Alertar cuando queden"
+            />
+          </label>
+        </div>
+        <p className="text-xs text-muted">
+          Las ventas descuentan solas esta cantidad. Te avisamos cuando queden {parseCount(minStockText) || 0} o menos.
+        </p>
+
+        {parsedPrice !== null && (
+          <div className="flex items-center justify-between rounded-xl bg-bg px-3 py-2 text-sm">
+            <span className="text-muted">Ganancia por unidad</span>
+            <span className={cn('font-extrabold', margin !== null && margin < 0 ? 'text-danger' : 'text-success')}>
+              {formatMoney(margin ?? 0)}
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl bg-dangersoft px-3 py-2 text-sm font-medium text-danger">
+            <IconAlert size={16} className="mt-0.5 flex-none" /> <span>{error}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 text-base font-extrabold text-white shadow-card disabled:opacity-60"
+        >
+          <IconCheck size={20} />
+          {saving ? 'Guardando…' : initial ? 'Guardar cambios' : 'Agregar al inventario'}
+        </button>
+
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => void onDelete()}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-danger"
+          >
+            <IconTrash size={16} /> Eliminar producto
           </button>
         )}
       </form>

@@ -15,6 +15,15 @@ import {
   PAYMENT_METHODS,
 } from '../src/core/constants.ts';
 import { formatMoney, normalizeAmount, parseAmount } from '../src/core/money.ts';
+import {
+  getInventoryStats,
+  getSoldQuantities,
+  itemStockLevel,
+  saleItemsConcept,
+  saleItemsLabel,
+  saleLineTotal,
+  saleLinesTotal,
+} from '../src/core/inventory.ts';
 import { buildSummaryText } from '../src/core/summaryText.ts';
 import {
   getIncomeEvents,
@@ -359,4 +368,74 @@ test('movementsForDay devuelve solo el día, más reciente primero', () => {
     movementsForDay(movements, '2026-12-05').map((movement) => movement.id),
     ['c', 'a'],
   );
+});
+
+test('totales, etiqueta y concepto de las líneas de inventario', () => {
+  const lines = [
+    { itemId: 'camisa', name: 'Camisa', quantity: 2, unitPrice: 45000 },
+    { itemId: 'gorra', name: 'Gorra', quantity: 1, unitPrice: 25000 },
+  ];
+
+  assert.equal(saleLineTotal(lines[0]), 90000);
+  assert.equal(saleLinesTotal(lines), 115000);
+  assert.equal(saleLinesTotal([]), 0);
+  assert.equal(saleLinesTotal(null), 0);
+  assert.equal(saleItemsLabel(lines), '2 × Camisa · 1 × Gorra');
+  assert.equal(saleItemsConcept(lines), 'Camisa, Gorra');
+});
+
+test('getSoldQuantities suma las unidades vendidas por producto', () => {
+  const movements = [
+    sale({
+      id: 'venta-1',
+      items: [{ itemId: 'camisa', name: 'Camisa', quantity: 2, unitPrice: 45000 }],
+    }),
+    sale({
+      id: 'venta-2',
+      items: [
+        { itemId: 'camisa', name: 'Camisa', quantity: 1, unitPrice: 45000 },
+        { itemId: 'gorra', name: 'Gorra', quantity: 3, unitPrice: 25000 },
+      ],
+    }),
+    expense({
+      id: 'gasto',
+      items: [{ itemId: 'camisa', name: 'Camisa', quantity: 9, unitPrice: 45000 }],
+    }),
+    sale({ id: 'venta-vieja' }),
+  ];
+
+  assert.deepEqual(getSoldQuantities(movements), { camisa: 3, gorra: 3 });
+});
+
+test('nivel de stock y estadísticas del inventario', () => {
+  const base = {
+    name: 'Producto',
+    category: 'Ropa',
+    variant: null,
+    cost: 1000,
+    price: 2000,
+    stock: 5,
+    minStock: 2,
+    createdAt: CREATED_AT,
+    updatedAt: CREATED_AT,
+  };
+
+  const items = [
+    { ...base, id: 'ok', stock: 5, cost: 1000, price: 2000, minStock: 2 },
+    { ...base, id: 'bajo', stock: 2, cost: 500, price: 1000, minStock: 2 },
+    { ...base, id: 'agotado', stock: 0, cost: 800, price: 1500, minStock: 1 },
+  ];
+
+  assert.equal(itemStockLevel(items[0]), 'ok');
+  assert.equal(itemStockLevel(items[1]), 'low');
+  assert.equal(itemStockLevel(items[2]), 'out');
+
+  assert.deepEqual(getInventoryStats(items), {
+    itemCount: 3,
+    unitCount: 7,
+    costValue: 6000,
+    saleValue: 12000,
+    lowStockCount: 2,
+    outOfStockCount: 1,
+  });
 });

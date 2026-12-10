@@ -18,6 +18,37 @@ export type MovementType = 'sale' | 'expense';
 
 export type MovementStatus = 'paid' | 'pending';
 
+/**
+ * Línea de una venta vinculada al inventario.
+ * Guarda una foto del nombre y del precio para conservar el histórico aunque
+ * el producto se edite o se elimine después.
+ */
+export interface SaleLine {
+  itemId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+/** Producto del inventario de la tienda. */
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: string | null;
+  /** Talla, color u otra variante. */
+  variant: string | null;
+  /** Costo unitario (COP). */
+  cost: number;
+  /** Precio de venta unitario (COP). */
+  price: number;
+  /** Unidades disponibles. Puede quedar negativo si se vendió de más. */
+  stock: number;
+  /** Alerta cuando el stock llega a este número. */
+  minStock: number;
+  createdAt: string; // ISO 8601
+  updatedAt: string; // ISO 8601
+}
+
 export interface Movement {
   id: string;
   type: MovementType;
@@ -29,6 +60,8 @@ export interface Movement {
   status: MovementStatus;
   /** Solo para ventas pendientes (fiados/apartados). */
   customerName: string | null;
+  /** Productos del inventario vendidos (solo ventas). Opcional por compatibilidad. */
+  items?: SaleLine[] | null;
   /** Día en que se anotó el movimiento. */
   occurredOn: DateKey;
   createdAt: string; // ISO 8601
